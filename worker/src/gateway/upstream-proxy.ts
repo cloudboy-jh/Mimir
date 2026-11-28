@@ -14,9 +14,15 @@ const REQUEST_KINDS = new Set<RequestKind>([
   "compaction",
 ]);
 
+const UPSTREAM_PATHS = {
+  chat: "/chat/completions",
+  messages: "/messages",
+  responses: "/responses",
+} as const;
+
 export async function proxy(
   c: Context<AppEnv>,
-  endpoint: "chat" | "messages",
+  endpoint: keyof typeof UPSTREAM_PATHS,
   defaults: { harness?: string } = {},
 ) {
   const started = Date.now();
@@ -51,7 +57,7 @@ export async function proxy(
     c.get("upstreamOpenRouterKey") ?? c.env.OPENROUTER_API_KEY,
   );
   const upstream = await fetch(
-    `https://openrouter.ai/api/v1${endpoint === "chat" ? "/chat/completions" : "/messages"}`,
+    `https://openrouter.ai/api/v1${UPSTREAM_PATHS[endpoint]}`,
     { method: "POST", headers, body: requestBody },
   );
   const decision = decideCapture(config, repo, model, upstream.body !== null);

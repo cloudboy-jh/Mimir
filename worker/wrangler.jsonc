@@ -6,7 +6,7 @@
     "directory": "./web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/dashboard/auth", "/dashboard/api/*", "/api/*", "/mcp", "/v1/*", "/whoami", "/machine/*", "/sessions/*", "/config", "/reconcile", "/integrations/*"]
+    "run_worker_first": ["/dashboard/auth", "/dashboard/api/*", "/api/*", "/mcp", "/v1/*", "/alpha/decisions", "/whoami", "/machine/*", "/sessions/*", "/config", "/reconcile", "/integrations/*"]
   },
   "compatibility_date": "2026-07-14",
   "compatibility_flags": ["nodejs_compat"],
