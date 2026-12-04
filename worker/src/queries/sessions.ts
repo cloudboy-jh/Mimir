@@ -160,16 +160,27 @@ export async function getReceipt(ctx: QueryContext, id: string) {
   return buildReceipt(ctx, await requireSession(ctx, id));
 }
 
+// Session detail counts per-file and per-error evidence over the session's
+// subtree. D1 has no planner statistics, so a plain join starts from every
+// saved exchange (capture_status index) and reads millions of rows per view.
+// CROSS JOIN fixes the order: subtree → (session_id, …) index → exchange by id.
+const SUBTREE_FILE_COUNTS = `${SUBTREE_CTE},
+  file_counts(file, count) AS (SELECT ef.file, COUNT(DISTINCT ef.exchange_id) FROM subtree CROSS JOIN exchange_files ef ON ef.session_id = subtree.id CROSS JOIN exchanges e ON e.id = ef.exchange_id WHERE e.capture_status = 'saved' GROUP BY ef.file),
+  subtree_files(file) AS (SELECT DISTINCT file FROM session_files WHERE session_id IN (SELECT id FROM subtree))`;
+const SUBTREE_ERROR_COUNTS = `${SUBTREE_CTE},
+  error_counts(signature, count, last_seen_at) AS (SELECT ee.signature, COUNT(DISTINCT ee.exchange_id), MAX(e.ts) FROM subtree CROSS JOIN exchange_errors ee ON ee.session_id = subtree.id CROSS JOIN exchanges e ON e.id = ee.exchange_id WHERE e.capture_status = 'saved' GROUP BY ee.signature),
+  subtree_errors(signature) AS (SELECT DISTINCT signature FROM session_errors WHERE session_id IN (SELECT id FROM subtree))`;
+
 export async function getSession(ctx: QueryContext, id: string) {
   const session = await requireSession(ctx, id);
   const db = ctx.db;
   const [summary, files, errors, descendants] = await db.batch<Record<string, unknown>>([
     db.prepare("SELECT summary_status, summary_json, summary_updated_at FROM sessions WHERE id = ?").bind(id),
     db.prepare(
-      `${SUBTREE_CTE} SELECT sf.file AS path, (SELECT COUNT(DISTINCT ef.exchange_id) FROM exchange_files ef JOIN exchanges e ON e.id = ef.exchange_id WHERE ef.file = sf.file AND ef.session_id IN (SELECT id FROM subtree) AND e.capture_status = 'saved') AS count FROM (SELECT DISTINCT file FROM session_files WHERE session_id IN (SELECT id FROM subtree)) sf ORDER BY count DESC, path LIMIT 200`,
+      `${SUBTREE_FILE_COUNTS} SELECT sf.file AS path, COALESCE(fc.count, 0) AS count FROM subtree_files sf LEFT JOIN file_counts fc ON fc.file = sf.file ORDER BY count DESC, path LIMIT 200`,
     ).bind(id),
     db.prepare(
-      `${SUBTREE_CTE} SELECT se.signature, (SELECT COUNT(DISTINCT ee.exchange_id) FROM exchange_errors ee JOIN exchanges e ON e.id = ee.exchange_id WHERE ee.signature = se.signature AND ee.session_id IN (SELECT id FROM subtree) AND e.capture_status = 'saved') AS count, (SELECT MAX(e.ts) FROM exchange_errors ee JOIN exchanges e ON e.id = ee.exchange_id WHERE ee.signature = se.signature AND ee.session_id IN (SELECT id FROM subtree) AND e.capture_status = 'saved') AS last_seen_at FROM (SELECT DISTINCT signature FROM session_errors WHERE session_id IN (SELECT id FROM subtree)) se ORDER BY count DESC, se.signature LIMIT 100`,
+      `${SUBTREE_ERROR_COUNTS} SELECT se.signature, COALESCE(ec.count, 0) AS count, ec.last_seen_at FROM subtree_errors se LEFT JOIN error_counts ec ON ec.signature = se.signature ORDER BY count DESC, se.signature LIMIT 100`,
     ).bind(id),
     db.prepare(`${SUBTREE_CTE} SELECT id FROM sessions WHERE id IN (SELECT id FROM subtree) AND id <> ?2 ORDER BY started_at, id`).bind(id, id),
   ]);
