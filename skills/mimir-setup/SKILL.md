@@ -46,8 +46,8 @@ chat, print `$MIMIR_HOME/token`, or pass secrets as command arguments.
    `mimir login` for connection state, `mimir deploy` for stale Worker state,
    `mimir install` for missing managed artifacts, `mimir update` for stale Hermes
    wiring, and `hermes plugins enable mimir` for a disabled Hermes plugin.
-9. Apply the harness activation action reported by doctor: restart OpenCode or
-   Hermes, run `/reload-plugins` or restart Claude Code, restart Codex, or open
+9. Apply the harness activation action reported by doctor: run `/reload` in
+   OpenCode 2 (it also reloads automatically), restart Hermes, run `/reload-plugins` or restart Claude Code, restart Codex, or open
    or continue a Cursor session. Run doctor again to verify the active hash.
 10. Verify the first normal agent session with `mimir sessions --json` and
     `mimir session status <id> --json`. Never call a paid model endpoint merely

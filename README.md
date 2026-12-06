@@ -99,7 +99,7 @@ their tailnet status and lets you rename or revoke them.
 
 | Agent | Integration | Activate | Evidence |
 | --- | --- | --- | --- |
-| OpenCode | `~/.config/opencode/plugins/mimir.ts` | Restart OpenCode | Proxy exchanges for OpenRouter; bounded reconstructions for direct providers |
+| OpenCode 2.x | `~/.config/opencode/plugins/mimir.ts` | Automatic (or `/reload`) | Proxy exchanges for OpenRouter; bounded reconstructions for direct providers |
 | Pi | `~/.pi/agent/extensions/mimir.ts` | Restart Pi | Proxy exchanges for OpenRouter; bounded reconstructions for direct providers |
 | Oh My Pi | `~/.omp/agent/extensions/mimir.ts` | Restart Oh My Pi | Proxy exchanges for OpenRouter; bounded reconstructions for direct providers |
 | Hermes | `~/.hermes/plugins/mimir/` | Restart Hermes | Proxy exchanges for OpenRouter; bounded request/response and tool reconstructions for direct providers |

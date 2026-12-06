@@ -151,7 +151,7 @@ apply the activation action:
 | --- | --- |
 | Pi | Restart Pi |
 | Oh My Pi | Restart Oh My Pi |
-| OpenCode | Restart OpenCode |
+| OpenCode | None; OpenCode 2 reloads plugins automatically (`/reload` forces it) |
 | Hermes | Restart Hermes |
 | Claude Code | Run `/reload-plugins` or restart Claude Code |
 | Codex | Review and trust the Mimir plugin hooks in `/hooks`, then restart Codex |

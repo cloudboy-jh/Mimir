@@ -20,7 +20,7 @@ healthy, and do not invent a broader repair than the one reported.
 | Managed file is modified or conflicting | Review the preserved file; remove or restore it, then run `mimir install` |
 | MCP configuration could not be written (existing `~/.cursor/mcp.json`) | Add the shown `mimir` server entry to that file |
 | Pi or Oh My Pi installed but not loaded | Restart Pi or Oh My Pi |
-| OpenCode installed but not loaded | Restart OpenCode |
+| OpenCode installed but not loaded | Read the `opencode.plugin-status` error; requires OpenCode 2.x, then `mimir install --harness opencode` and `/reload` |
 | Hermes installed but not loaded | Restart Hermes |
 | Claude Code installed but not loaded | Run `/reload-plugins` or restart Claude Code |
 | Codex installed but not loaded | Review and trust the Mimir plugin hooks in `/hooks`, then restart Codex |
@@ -96,9 +96,13 @@ conflicting policies. Resolve them in Cloudflare, then rerun the command.
 
 ## OpenCode Capture Is Missing
 
-Run doctor, apply the exact repair, and restart OpenCode; it does not hot-reload
-plugins. Redirected OpenRouter traffic is captured at the proxy; direct-provider
-capture depends on the loaded plugin.
+Run doctor and apply the exact repair. `opencode.plugin-status` reads OpenCode's
+live plugin list (`opencode api get /api/plugin`), so a plugin that failed to
+load shows its error and log ref there. The plugin requires OpenCode 2.x; V1
+builds of the plugin do not load in OpenCode 2. OpenCode 2 reloads plugins
+automatically; `/reload` forces it. Redirected OpenRouter traffic is captured at
+the proxy; direct-provider capture depends on the loaded plugin. Recover a gap
+with `mimir backfill opencode --since 7d` from the affected project directory.
 
 ## Hermes Capture Is Missing
 

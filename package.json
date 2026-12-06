@@ -15,7 +15,6 @@
     "test:plugins": "bun test plugins/pi/ plugins/oh-my-pi/ plugins/opencode/"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "1.4.6",
     "@types/bun": "^1.3.14",
     "@types/node": "24.0.0",
     "typescript": "5.8.3"

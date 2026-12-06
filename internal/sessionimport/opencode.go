@@ -64,7 +64,7 @@ func (a OpenCodeAdapter) DiscoverWithOptions(ctx context.Context, options Option
 		if id == "" {
 			continue
 		}
-		exported, err := a.run(ctx, "opencode", "export", id)
+		exported, err := a.run(ctx, "opencode", "session", "export", id)
 		if err != nil {
 			return nil, fmt.Errorf("exporting OpenCode session %s: %w", id, err)
 		}
@@ -134,6 +134,9 @@ func (a OpenCodeAdapter) decodeExport(data []byte, listed map[string]any) (Sessi
 	}
 	directory := text(info["directory"])
 	if directory == "" {
+		directory = text(object(info["location"])["directory"])
+	}
+	if directory == "" {
 		directory = text(listed["directory"])
 	}
 	session.Repo = repoName(directory)
@@ -145,6 +148,174 @@ func (a OpenCodeAdapter) decodeExport(data []byte, listed map[string]any) (Sessi
 	if len(messages) == 0 {
 		messages = array(root["data"])
 	}
+	if openCodeV2Messages(messages) {
+		a.decodeV2Messages(&session, messages)
+	} else {
+		a.decodeV1Messages(&session, messages)
+	}
+	if session.StartedAt.IsZero() && len(session.Exchanges) != 0 {
+		session.StartedAt = session.Exchanges[0].Timestamp
+	}
+	return session, nil
+}
+
+// OpenCode 2 exports flat messages discriminated by `type`; OpenCode 1 exports
+// `{info, parts}` records discriminated by `info.role`.
+func openCodeV2Messages(messages []any) bool {
+	for _, raw := range messages {
+		record := object(raw)
+		if _, ok := record["info"]; ok {
+			return false
+		}
+		if text(record["type"]) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (a OpenCodeAdapter) decodeV2Messages(session *Session, messages []any) {
+	var user map[string]any
+	for _, raw := range messages {
+		message := object(raw)
+		switch text(message["type"]) {
+		case "user":
+			user = message
+			continue
+		case "assistant":
+		default:
+			continue
+		}
+		model := object(message["model"])
+		provider, modelID := text(model["providerID"]), text(model["id"])
+		if strings.EqualFold(provider, "openrouter") {
+			session.SkippedOpenRouter++
+			continue
+		}
+		id, userID := text(message["id"]), text(user["id"])
+		if id == "" || userID == "" || provider == "" || modelID == "" {
+			session.SkippedInvalid++
+			continue
+		}
+		timeInfo := object(message["time"])
+		created, completed := parseTime(timeInfo["created"]), parseTime(timeInfo["completed"])
+		if created.IsZero() || completed.IsZero() {
+			session.SkippedInvalid++
+			continue
+		}
+		content := array(message["content"])
+		tokens, cache := object(message["tokens"]), object(object(message["tokens"])["cache"])
+		exchange := Exchange{ExchangeID: canonicalID("opencode", id), Timestamp: completed, Provider: truncateUTF8(provider, 256), Model: truncateUTF8(modelID, 256), RequestKind: "primary", Tools: openCodeV2Tools(content), Usage: Usage{InputTokens: number(tokens["input"]) + number(cache["read"]), OutputTokens: number(tokens["output"])}, LatencyMS: completed.Sub(created).Milliseconds(), Title: truncateUTF8(session.Title, 200)}
+		if exchange.LatencyMS < 0 {
+			exchange.LatencyMS = 0
+		}
+		exchange.Request = map[string]any{"message_id": userID, "messages": []any{map[string]any{"role": "user", "content": boundedValue(openCodeV2UserContent(user))}}}
+		response := map[string]any{"message_id": id, "parent_message_id": userID, "role": "assistant", "parts": boundedValue(openCodeV2AssistantParts(content))}
+		if finish := text(message["finish"]); finish != "" {
+			response["stop_reason"] = truncateUTF8(finish, 256)
+		}
+		exchange.Response = response
+		fitted, err := fitExchange(exchange, a.MaxExchangeBytes)
+		if err != nil {
+			session.SkippedInvalid++
+			continue
+		}
+		session.Exchanges = append(session.Exchanges, fitted)
+	}
+}
+
+// openCodeV2UserContent keeps prompt text and file metadata; base64 file bytes are never imported.
+func openCodeV2UserContent(user map[string]any) []any {
+	content := []any{}
+	if value := text(user["text"]); value != "" {
+		content = append(content, map[string]any{"type": "text", "text": value})
+	}
+	for _, raw := range array(user["files"]) {
+		file := object(raw)
+		part := map[string]any{"type": "file"}
+		if mime := text(file["mime"]); mime != "" {
+			part["mime"] = mime
+		}
+		if name := text(file["name"]); name != "" {
+			part["filename"] = name
+		}
+		if source := object(file["source"]); text(source["type"]) == "uri" && text(source["uri"]) != "" {
+			part["url"] = text(source["uri"])
+		}
+		content = append(content, part)
+	}
+	return content
+}
+
+func openCodeV2AssistantParts(content []any) []any {
+	parts := []any{}
+	for _, raw := range content {
+		item := object(raw)
+		switch kind := text(item["type"]); kind {
+		case "text", "reasoning":
+			parts = append(parts, map[string]any{"type": kind, "text": text(item["text"])})
+		case "tool":
+			// The Worker transcript reads tool input, output, and error from `state`.
+			state := object(item["state"])
+			toolState := map[string]any{"status": text(state["status"]), "input": state["input"]}
+			if output := openCodeV2ToolText(state["content"]); output != "" {
+				toolState["output"] = output
+			}
+			if message := text(object(state["error"])["message"]); message != "" {
+				toolState["error"] = message
+			}
+			parts = append(parts, map[string]any{"type": "tool", "call_id": text(item["id"]), "tool": text(item["name"]), "state": toolState})
+		}
+	}
+	return parts
+}
+
+func openCodeV2Tools(content []any) []ToolActivity {
+	result := []ToolActivity{}
+	for _, raw := range content {
+		item := object(raw)
+		if text(item["type"]) != "tool" {
+			continue
+		}
+		name := text(item["name"])
+		state := object(item["state"])
+		status := text(state["status"])
+		if !safeToolName.MatchString(name) || (status != "completed" && status != "error") {
+			continue
+		}
+		input, _ := boundedValue(state["input"]).(map[string]any)
+		if input == nil {
+			input = map[string]any{}
+		}
+		activity := ToolActivity{Name: name, Input: input, Status: "succeeded", Output: openCodeV2ToolText(state["content"])}
+		if status == "error" {
+			activity.Status = "failed"
+			if message := text(object(state["error"])["message"]); message != "" {
+				activity.Output = message
+			}
+		}
+		activity.Output = truncateUTF8(activity.Output, 64<<10)
+		result = append(result, activity)
+	}
+	return result
+}
+
+// openCodeV2ToolText joins the text items of OpenCode 2 tool content.
+func openCodeV2ToolText(value any) string {
+	if value, ok := value.(string); ok {
+		return value
+	}
+	var lines []string
+	for _, raw := range array(value) {
+		item := object(raw)
+		if text(item["type"]) == "text" {
+			lines = append(lines, text(item["text"]))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (a OpenCodeAdapter) decodeV1Messages(session *Session, messages []any) {
 	records := make(map[string]map[string]any, len(messages))
 	parts := make(map[string][]any, len(messages))
 	for _, raw := range messages {
@@ -205,10 +376,6 @@ func (a OpenCodeAdapter) decodeExport(data []byte, listed map[string]any) (Sessi
 		}
 		session.Exchanges = append(session.Exchanges, fitted)
 	}
-	if session.StartedAt.IsZero() && len(session.Exchanges) != 0 {
-		session.StartedAt = session.Exchanges[0].Timestamp
-	}
-	return session, nil
 }
 
 func openCodeTools(parts []any) []ToolActivity {

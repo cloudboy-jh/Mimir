@@ -224,7 +224,7 @@ func (s Service) configure(ctx context.Context, paths install.InstallationPaths,
 	report := harness.IntegrationReport{
 		Pi:         files("pi", "Pi", "all-providers", "managed Pi capture extension staged; restart Pi to activate it", true),
 		OhMyPi:     files("oh-my-pi", "Oh My Pi", "all-providers", "managed Oh My Pi capture extension staged; restart Oh My Pi to activate it", true),
-		OpenCode:   files("opencode", "OpenCode", "capture", "managed OpenCode capture plugin staged; restart OpenCode to activate it", true),
+		OpenCode:   files("opencode", "OpenCode", "capture", "managed OpenCode capture plugin staged; OpenCode 2 reloads plugins automatically", false),
 		ClaudeCode: files("claude-code", "Claude Code", "hooks", "managed Claude Code hooks and MCP server staged; run /reload-plugins or restart Claude Code", true),
 		Codex:      files("codex", "Codex", "hooks", "managed Codex plugin staged; trust its hooks in /hooks, then restart Codex", true),
 		Cursor:     files("cursor", "Cursor", "hooks", "managed Cursor hooks staged; Cursor reloads hooks.json automatically", false),

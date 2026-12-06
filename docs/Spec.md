@@ -575,7 +575,9 @@ or more IDs, and `--yes`; backfill requires `--all --yes`. Hermes history is
 not an import source.
 
 The OpenCode adapter reads `opencode session list --format json` and
-`opencode export <id>`. The Pi adapter reads regular `.jsonl` files below
+`opencode session export <id>` (OpenCode 2.x; flat `type`-discriminated
+messages, with the OpenCode 1 `{info, parts}` export shape still decoded).
+Session listing is scoped to the current project directory. The Pi adapter reads regular `.jsonl` files below
 `$PI_CODING_AGENT_DIR/sessions`, defaulting to `~/.pi/agent/sessions`, without
 following symlinks. Both skip OpenRouter turns so a local reconstruction never
 competes with the canonical proxy exchange.

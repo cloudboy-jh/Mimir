@@ -66,7 +66,7 @@ func (r Report) Structured() StructuredReport {
 			section = structured.Deployed
 		case name == "connection" || strings.HasPrefix(name, "connection.") || name == "tailnet":
 			section = structured.Connection
-		case strings.HasSuffix(name, ".plugin-load") || name == "harness-loads":
+		case strings.HasSuffix(name, ".plugin-load") || strings.HasSuffix(name, ".plugin-status") || name == "harness-loads":
 			section = structured.Active
 		}
 		section[name] = state
@@ -81,12 +81,16 @@ type Service struct {
 	LoadPointer    func() (mimirapi.Pointer, error)
 	ReportTailnet  func(context.Context, tailnet.Requester) (bool, error)
 	Lifecycle      lifecycle.Service
+	// OpenCodePlugins returns OpenCode's live plugin list (`opencode api get
+	// /api/plugin`). Nil skips the check.
+	OpenCodePlugins func(context.Context) ([]byte, error)
 }
 
 func New(api Requester) Service {
 	return Service{
 		API: api, CheckArtifacts: install.CheckArtifacts, LoadManifest: install.LoadManifest,
 		LoadPointer: mimirapi.LoadPointer, ReportTailnet: tailnet.Report, Lifecycle: lifecycle.New(),
+		OpenCodePlugins: openCodePlugins,
 	}
 }
 
@@ -103,6 +107,7 @@ func (s Service) Run(ctx context.Context) Report {
 		add("managed-files", "failed", err.Error(), "mimir install")
 	} else {
 		addArtifactChecks(artifacts, add)
+		s.addOpenCodePluginCheck(ctx, artifacts, add)
 	}
 	manifest, manifestErr := s.LoadManifest()
 	if manifestErr != nil {
@@ -188,7 +193,7 @@ type harnessLoad struct {
 var loadSources = []struct{ harness, source, activate string }{
 	{"pi", "plugins/pi/mimir.ts", "restart Pi"},
 	{"oh-my-pi", "plugins/oh-my-pi/mimir.ts", "restart Oh My Pi"},
-	{"opencode", "plugins/opencode/mimir.ts", "restart OpenCode"},
+	{"opencode", "plugins/opencode/mimir.ts", "run /reload in OpenCode 2, or open a session"},
 	{"hermes", "plugins/hermes/__init__.py", "restart Hermes"},
 	{"claude-code", "plugins/claude-code/hooks/hooks.json", "run /reload-plugins in Claude Code or restart Claude Code"},
 	{"codex", "plugins/codex/hooks/hooks.json", "review and trust the Mimir plugin hooks in /hooks, then restart Codex"},
