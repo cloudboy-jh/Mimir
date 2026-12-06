@@ -303,7 +303,9 @@ describe("session lifecycle", () => {
     expect(bodies).toEqual([]);
     expect(plugin.contextCalls).toEqual([]);
     expect(spawned).toEqual([]);
-    await plugin.emit({ type: "session.created", location: { directory: "c:/users/u/mimir/" }, data: { sessionID: "own" } });
+    // Separators and trailing slashes never matter; case matters only on case-sensitive platforms.
+    const sameDirectory = process.platform === "win32" || process.platform === "darwin" ? "c:/users/u/mimir/" : "C:/Users/u/Mimir/";
+    await plugin.emit({ type: "session.created", location: { directory: sameDirectory }, data: { sessionID: "own" } });
     expect(bodies.map((body) => body.session_id)).toEqual(["own"]);
     plugin.cleanup();
   });
