@@ -65,6 +65,25 @@ func TestCmdUpdateRejectsRemovedFlags(t *testing.T) {
 	}
 }
 
+func TestWindowsInstallerEnvDropsInheritedModulePath(t *testing.T) {
+	env := windowsInstallerEnv([]string{"PATH=C:\\bin", "PSModulePath=C:\\pwsh\\Modules", "psmodulepath=x", "MIMIR_INSTALL_DIR=old", "HOME=C:\\u"}, `C:\Users\u\go\bin`)
+	want := []string{"PATH=C:\\bin", "HOME=C:\\u", `MIMIR_INSTALL_DIR=C:\Users\u\go\bin`}
+	if strings.Join(env, "|") != strings.Join(want, "|") {
+		t.Fatalf("env = %#v", env)
+	}
+}
+
+func TestWindowsUpdateCommandLogsInstallerOutput(t *testing.T) {
+	command := windowsUpdateCommand("https://example.test/install.ps1", `C:\Users\o'brien\.mimir\update.log`)
+	want := `Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command','Start-Sleep -Seconds 2; & { irm https://example.test/install.ps1 | iex } *> ''C:\Users\o''''brien\.mimir\update.log'''`
+	if command != want {
+		t.Fatalf("command = %s\nwant      %s", command, want)
+	}
+	if plain := windowsUpdateCommand("https://example.test/install.ps1", ""); !strings.HasSuffix(plain, `'Start-Sleep -Seconds 2; irm https://example.test/install.ps1 | iex'`) {
+		t.Fatalf("command without log = %s", plain)
+	}
+}
+
 func TestCmdUpdateRunsInstallerIntoExecutableDir(t *testing.T) {
 	isolatedInstallation(t, false)
 	executable := filepath.Join(t.TempDir(), "mimir")

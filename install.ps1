@@ -35,6 +35,25 @@ function Test-FileLocked([string]$Path) {
     }
 }
 
+# .NET instead of Get-FileHash and Expand-Archive: those cmdlets come from
+# modules that fail to load when Windows PowerShell inherits PowerShell 7's
+# PSModulePath (for example when `mimir update` runs under pwsh).
+function Get-Sha256([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        return ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
+function Expand-Zip([string]$Path, [string]$Destination) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($Path, $Destination)
+}
+
 function Install-Mimir {
     $isWindowsPlatform = $env:OS -eq "Windows_NT"
     if (Get-Variable -Name IsWindows -ErrorAction SilentlyContinue) {
@@ -104,12 +123,12 @@ function Install-Mimir {
         }
         $null = $checksumMatches[0] -match $pattern
         $expected = $Matches[1].ToLowerInvariant()
-        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash.ToLowerInvariant()
+        $actual = Get-Sha256 $archivePath
         if ($actual -ne $expected) {
             throw "checksum mismatch for $archiveName"
         }
 
-        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
+        Expand-Zip $archivePath $extractRoot
         $binary = Join-Path $extractRoot "mimir_${assetVersion}_windows_${arch}\mimir.exe"
         if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
             throw "archive did not contain the expected Mimir binary"
